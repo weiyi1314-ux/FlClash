@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/app_bypass/app_bypass.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -67,6 +68,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _LocaleItem(),
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
+        if (system.isDesktop) const _DesktopAppBypassItem(),
         if (system.isAndroid) const _AccessItem(),
         const _BackupItem(),
         const _AdvancedConfigItem(),
@@ -194,6 +196,19 @@ class _AccessItem extends StatelessWidget {
       leading: const GlyphIcon(AppGlyphs.appsList),
       title: Text(context.appLocalizations.accessControl),
       widget: const AccessView(),
+    );
+  }
+}
+
+class _DesktopAppBypassItem extends StatelessWidget {
+  const _DesktopAppBypassItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.split),
+      title: Text(AppBypassStrings.of(context).title),
+      widget: const DesktopAppBypassView(),
     );
   }
 }

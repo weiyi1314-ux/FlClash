@@ -9,6 +9,10 @@ import 'package:fl_clash/common/window.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/database/migration.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/app_bypass/desktop_app_bypass.dart';
+import 'package:fl_clash/features/app_bypass/desktop_app_bypass_provider.dart';
+import 'package:fl_clash/features/speedtest/speed_test_model.dart';
+import 'package:fl_clash/features/speedtest/speed_test_provider.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -108,6 +112,14 @@ class Bootstrap {
       await preferences.saveConfig(config);
     }
     final hostCredential = await preferences.getHostCredential();
+    final storedSpeedTest = await preferences.getSpeedTestConfigMap();
+    final speedTestConfig = storedSpeedTest == null
+        ? const SpeedTestConfig()
+        : SpeedTestConfig.fromJson(storedSpeedTest);
+    final storedAppBypass = await preferences.getDesktopAppBypassMap();
+    final desktopAppBypass = storedAppBypass == null
+        ? const DesktopAppBypassConfig()
+        : DesktopAppBypassConfig.fromJson(storedAppBypass);
     final appState = AppState(
       brightness: WidgetsBinding.instance.platformDispatcher.platformBrightness,
       version: version,
@@ -125,6 +137,8 @@ class Bootstrap {
         ...appStateOverrides,
         ...configOverrides,
         hostCredentialProvider.overrideWithValue(hostCredential),
+        initialSpeedTestConfigProvider.overrideWithValue(speedTestConfig),
+        initialDesktopAppBypassProvider.overrideWithValue(desktopAppBypass),
       ],
     );
     globalState.container = container;

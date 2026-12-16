@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/speedtest/speedtest.dart';
 import 'package:fl_clash/models/custom_proxy_names.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -105,6 +106,7 @@ class ProxyCard extends ConsumerWidget {
     required bool addable,
   }) {
     final appLocalizations = context.appLocalizations;
+    final speedStrings = SpeedTestStrings.of(context);
     return [
       if (groupType == GroupType.Selector)
         PopupMenuItem(
@@ -120,6 +122,13 @@ class ProxyCard extends ConsumerWidget {
           checked: pinned,
           onPressed: () => _handleSelect(ref),
         ),
+      PopupMenuItem(
+        glyph: AppGlyphs.speed,
+        label: speedStrings.testThisNode,
+        onPressed: () {
+          ref.read(speedTestProvider.notifier).testProxy(proxy);
+        },
+      ),
       if (addable)
         PopupMenuItem(
           glyph: AppGlyphs.listAdd,
@@ -129,50 +138,71 @@ class ProxyCard extends ConsumerWidget {
     ];
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget _buildDetails(BuildContext context, {required bool isLoose}) {
     final measure = globalState.measure;
-    final isLoose = type == ProxyCardType.loose;
     final delayText = _DelayText(
       proxy: proxy,
       testUrl: testUrl,
       alignment: isLoose ? Alignment.centerLeft : Alignment.centerRight,
     );
-    final proxyNameText = _buildProxyNameText(context);
     final typeStyle = AppTextStyle.footnote
         .of(context)
         .copyWith(
           overflow: TextOverflow.ellipsis,
           color: context.colorScheme.onSurface.opacity80,
         );
-    final details = isLoose
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: measure.textHeight(AppTextStyle.footnote),
-                child: _ProxyDesc(proxy: proxy, style: typeStyle),
-              ),
-              const SizedBox(height: 6),
-              delayText,
-            ],
-          )
-        : SizedBox(
+    if (isLoose) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
             height: measure.textHeight(AppTextStyle.footnote),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Flexible(
-                  flex: 1,
-                  child: TooltipText(
-                    text: Text(proxy.type, maxLines: 1, style: typeStyle),
-                  ),
+            child: _ProxyDesc(proxy: proxy, style: typeStyle),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            spacing: 6,
+            children: [
+              delayText,
+              Flexible(
+                child: ProxySpeedBadge(
+                  proxy: proxy,
+                  alignment: Alignment.centerRight,
                 ),
-                delayText,
-              ],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    return SizedBox(
+      height: measure.textHeight(AppTextStyle.footnote),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Flexible(
+            flex: 1,
+            child: TooltipText(
+              text: Text(proxy.type, maxLines: 1, style: typeStyle),
             ),
-          );
+          ),
+          Flexible(
+            flex: 2,
+            child: ProxySpeedBadge(proxy: proxy, compact: true),
+          ),
+          delayText,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isLoose = type == ProxyCardType.loose;
+    final proxyNameText = _buildProxyNameText(context);
+    final details = _buildDetails(context, isLoose: isLoose);
     return Consumer(
       builder: (context, ref, _) {
         final inUse = ref.watch(

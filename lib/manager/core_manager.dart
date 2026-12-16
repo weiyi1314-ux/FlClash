@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/app_bypass/desktop_app_bypass_provider.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -68,6 +69,15 @@ class _CoreContainerState extends ConsumerState<CoreManager> {
         ref.read(setupActionProvider.notifier).applyIfGlobalRulesUsed();
       }
     });
+    if (system.isDesktop) {
+      ref.listenManual(desktopAppBypassProvider, (prev, next) {
+        if (prev != null && prev != next) {
+          ref
+              .read(setupActionProvider.notifier)
+              .applyProfileDebounce(silence: true);
+        }
+      });
+    }
     ref.listenManual(
       patchClashConfigProvider.select((state) => state.mitm.enable),
       (prev, next) {

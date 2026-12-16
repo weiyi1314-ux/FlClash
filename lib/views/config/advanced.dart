@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/app_bypass/app_bypass.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -46,6 +47,12 @@ class AdvancedConfigView extends ConsumerWidget {
         leading: const GlyphIcon(AppGlyphs.rules),
         widget: const AddedRulesView(),
       ),
+      if (!isAndroid && system.isDesktop)
+        ListItem.open(
+          title: Text(AppBypassStrings.of(context).title),
+          leading: const GlyphIcon(AppGlyphs.split),
+          widget: const DesktopAppBypassView(),
+        ),
       ListItem.open(
         title: Text(appLocalizations.script),
         leading: const GlyphIcon(AppGlyphs.code),

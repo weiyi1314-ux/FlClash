@@ -159,6 +159,11 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
       ? ref.watch(mitmModulesProvider.future)
       : null;
   final mitmModules = ref.watch(enabledMitmModulesProvider.future);
+  final desktopBypassRules = system.isDesktop
+      ? ref.watch(
+          desktopAppBypassProvider.select((state) => state.activeClashRules),
+        )
+      : const <Rule>[];
   List<ProxyGroup> proxyGroups = [];
   List<Rule> rules = [];
   List<Rule> addedRules = [];
@@ -182,6 +187,13 @@ Future<SetupState> setupState(Ref ref, int? profileId) async {
       );
       addedRules = normal.addedRules;
       script = normal.script;
+    }
+  }
+  if (desktopBypassRules.isNotEmpty) {
+    if (profileType == ProfileType.custom) {
+      rules = prependDesktopBypassRules(rules, desktopBypassRules);
+    } else {
+      addedRules = prependDesktopBypassRules(addedRules, desktopBypassRules);
     }
   }
   return SetupState(

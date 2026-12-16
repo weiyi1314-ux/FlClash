@@ -1,10 +1,12 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/features/app_bypass/app_bypass.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import 'tracker_mitm_host.dart';
 import 'tracker_texts.dart';
@@ -51,6 +53,12 @@ List<PopupMenuItem> trackerDetailMenuItems(
     metadata,
     ref.read(patchClashConfigProvider).mitm,
   );
+  final processName = metadata.process.trim();
+  final showDesktopBypass = system.isDesktop && processName.isNotEmpty;
+  final bypassStrings = AppBypassStrings.of(context);
+  final isBypassed = showDesktopBypass
+      ? ref.read(desktopAppBypassProvider).isBypassed(processName)
+      : false;
   return [
     if (metadata.host.isNotEmpty)
       copyMenuItem(appLocalizations.copyHost, metadata.host),
@@ -60,11 +68,38 @@ List<PopupMenuItem> trackerDetailMenuItems(
       appLocalizations.copySummary,
       trackerSummaryText(appLocalizations, trackerInfo),
     ),
+    if (showDesktopBypass)
+      PopupMenuItem(
+        glyph: AppGlyphs.split,
+        label: isBypassed
+            ? bypassStrings.removeBypassProcess(processName)
+            : bypassStrings.bypassProcess(processName),
+        section: const PopupMenuSection(),
+        onPressed: () {
+          final notifier = ref.read(desktopAppBypassProvider.notifier);
+          if (isBypassed) {
+            notifier.removeRule(processName);
+            dialogs.showBanner(bypassStrings.bypassRemoved(processName));
+          } else {
+            notifier.setEnabled(true);
+            notifier.upsertRule(
+              DesktopAppRule(
+                processName: processName,
+                processPath: metadata.processPath.trim(),
+                label: p.basenameWithoutExtension(processName),
+                matchType: DesktopAppMatchType.processName,
+                action: DesktopAppRuleAction.direct,
+              ),
+            );
+            dialogs.showBanner(bypassStrings.bypassAdded(processName));
+          }
+        },
+      ),
     if (mitmChange != null)
       PopupMenuItem(
         glyph: AppGlyphs.lock,
         label: mitmChange.title,
-        section: const PopupMenuSection(),
+        section: showDesktopBypass ? null : const PopupMenuSection(),
         onPressed: () => applyMitmHostChange(ref, mitmChange),
       ),
   ];

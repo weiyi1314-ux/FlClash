@@ -235,6 +235,46 @@ class Preferences {
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
+  Future<Map<String, Object?>?> getSpeedTestConfigMap() async {
+    return _readJsonMap(speedTestConfigKey);
+  }
+
+  Future<void> saveSpeedTestConfigMap(Map<String, Object?> value) async {
+    final prefs = await _store.value;
+    await prefs?.setString(speedTestConfigKey, json.encode(value));
+  }
+
+  Future<Map<String, Object?>?> getDesktopAppBypassMap() async {
+    return _readJsonMap(desktopAppBypassKey);
+  }
+
+  Future<void> saveDesktopAppBypassMap(Map<String, Object?> value) async {
+    final prefs = await _store.value;
+    await prefs?.setString(desktopAppBypassKey, json.encode(value));
+  }
+
+  Future<Map<String, Object?>?> _readJsonMap(String key) async {
+    try {
+      final prefs = await _store.value;
+      final raw = prefs?.getString(key);
+      if (raw == null || raw.isEmpty) {
+        return null;
+      }
+      final decoded = json.decode(raw);
+      return decoded is Map<String, Object?>
+          ? decoded
+          : decoded is Map
+          ? Map<String, Object?>.from(decoded)
+          : null;
+    } catch (e) {
+      commonPrint.log(
+        '_readJsonMap($key) error ${e.toString()}',
+        logLevel: LogLevel.warning,
+      );
+      return null;
+    }
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();

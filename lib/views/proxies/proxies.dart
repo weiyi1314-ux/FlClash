@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/speedtest/speedtest.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -37,9 +38,12 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   List<PopupMenuItem> _buildMenuItems(
     BuildContext context,
-    ProxiesStyleProps style,
-  ) {
+    ProxiesStyleProps style, {
+    required bool isSpeedTesting,
+    required bool hasSpeedResults,
+  }) {
     final appLocalizations = context.appLocalizations;
+    final speedStrings = SpeedTestStrings.of(context);
     return [
       _optionsMenuItem(
         glyph: AppGlyphs.appsList,
@@ -110,6 +114,69 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
               state.copyWith(hideTimeoutProxies: !state.hideTimeoutProxies),
         ),
       ),
+      ..._buildSpeedTestMenuItems(
+        context,
+        isSpeedTesting: isSpeedTesting,
+        hasSpeedResults: hasSpeedResults,
+      ),
+    ];
+  }
+
+  List<PopupMenuItem> _buildSpeedTestMenuItems(
+    BuildContext context, {
+    required bool isSpeedTesting,
+    required bool hasSpeedResults,
+  }) {
+    final speedStrings = SpeedTestStrings.of(context);
+    return [
+      if (_isTab) ...[
+        PopupMenuItem(
+          glyph: AppGlyphs.speed,
+          label: speedStrings.testCurrentNode,
+          section: PopupMenuSection(title: speedStrings.speedTest),
+          onPressed: () {
+            _proxiesTabKey.currentState?.speedTestCurrentNode();
+          },
+        ),
+        PopupMenuItem(
+          glyph: AppGlyphs.radar,
+          label: isSpeedTesting
+              ? speedStrings.stopSpeedTest
+              : speedStrings.testCurrentGroup,
+          onPressed: () {
+            if (isSpeedTesting) {
+              ref.read(speedTestProvider.notifier).cancelAll();
+            } else {
+              _proxiesTabKey.currentState?.speedTestCurrentGroup();
+            }
+          },
+        ),
+      ] else if (isSpeedTesting)
+        PopupMenuItem(
+          glyph: AppGlyphs.close,
+          label: speedStrings.stopSpeedTest,
+          section: PopupMenuSection(title: speedStrings.speedTest),
+          onPressed: () => ref.read(speedTestProvider.notifier).cancelAll(),
+        ),
+      PopupMenuItem(
+        glyph: AppGlyphs.sliders,
+        label: speedStrings.speedTestSettings,
+        section: _isTab || isSpeedTesting
+            ? null
+            : PopupMenuSection(title: speedStrings.speedTest),
+        onPressed: () {
+          showFormSheet(
+            context: context,
+            builder: (_) => const SpeedTestSettingsSheet(),
+          );
+        },
+      ),
+      if (hasSpeedResults)
+        PopupMenuItem(
+          glyph: AppGlyphs.clearAll,
+          label: speedStrings.clearSpeedResults,
+          onPressed: () => ref.read(speedTestProvider.notifier).clearResults(),
+        ),
     ];
   }
 
@@ -162,13 +229,34 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         );
     final picker = widget.picker;
     final primaryAction = _buildPrimaryAction();
+    final isSpeedTesting = ref.watch(
+      speedTestProvider.select((state) => state.isRunning),
+    );
+    final hasSpeedResults = ref.watch(
+      speedTestProvider.select((state) => state.results.isNotEmpty),
+    );
+    final speedStrings = SpeedTestStrings.of(context);
     return Scaffold(
       isLoading: isLoading || !isInit,
       resizeToAvoidBottomInset: false,
       primaryAction: primaryAction,
       searchActions: [?primaryAction],
       iconActions: [
-        if (_isTab && !picker)
+        if (_isTab && !picker) ...[
+          IconButtonData(
+            glyph: AppGlyphs.speed,
+            isLoading: isSpeedTesting,
+            onPressed: () {
+              if (isSpeedTesting) {
+                ref.read(speedTestProvider.notifier).cancelAll();
+              } else {
+                _proxiesTabKey.currentState?.speedTestCurrentNode();
+              }
+            },
+            tooltip: isSpeedTesting
+                ? speedStrings.stopSpeedTest
+                : speedStrings.testCurrentNode,
+          ),
           IconButtonData(
             glyph: AppGlyphs.locate,
             onPressed: () {
@@ -176,8 +264,16 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
             },
             tooltip: context.appLocalizations.scrollToSelected,
           ),
+        ],
       ],
-      menuItems: picker ? const [] : _buildMenuItems(context, style),
+      menuItems: picker
+          ? const []
+          : _buildMenuItems(
+              context,
+              style,
+              isSpeedTesting: isSpeedTesting,
+              hasSpeedResults: hasSpeedResults,
+            ),
       title: context.appLocalizations.proxies,
       searchState: AppBarSearchState(onSearch: _onSearch),
       body: switch (style.type) {

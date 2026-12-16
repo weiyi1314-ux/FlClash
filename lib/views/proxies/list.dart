@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/speedtest/speedtest.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -563,19 +564,14 @@ class ListHeader extends ConsumerWidget {
               ),
             ),
             _GroupActions(
+              groupName: groupName,
               isExpand: isExpand,
               unfold: unfold,
               isDelayTesting: isDelayTesting,
               groupType: group.type.name,
               onScrollToSelected: () => onScrollToSelected(group),
-              onDelayTest: () {
-                ref
-                    .read(proxiesActionProvider.notifier)
-                    .delayTestPageGroup(groupName);
-              },
-              onToggle: () {
-                onChange(groupName);
-              },
+              onDelayTest: () => ref.read(proxiesActionProvider.notifier).delayTestPageGroup(groupName),
+              onToggle: () => onChange(groupName),
             ),
           ],
         ),
@@ -735,6 +731,7 @@ class _SelectedProxyName extends ConsumerWidget {
 
 class _GroupActions extends StatelessWidget {
   const _GroupActions({
+    required this.groupName,
     required this.isExpand,
     required this.unfold,
     required this.isDelayTesting,
@@ -744,6 +741,7 @@ class _GroupActions extends StatelessWidget {
     required this.onToggle,
   });
 
+  final String groupName;
   final bool isExpand;
   final Animation<double> unfold;
   final bool isDelayTesting;
@@ -768,6 +766,7 @@ class _GroupActions extends StatelessWidget {
                   iconSize: 19,
                   icon: const GlyphIcon(AppGlyphs.locate),
                 ),
+                ProxyGroupSpeedTestButton(groupName: groupName),
                 IconButton(
                   tooltip: context.appLocalizations.delayTest,
                   onPressed: isDelayTesting ? null : onDelayTest,
@@ -780,9 +779,7 @@ class _GroupActions extends StatelessWidget {
           else
             Text(
               groupType,
-              style: AppTextStyle.caption1
-                  .of(context, emphasized: true)
-                  .toLight,
+              style: AppTextStyle.caption1.of(context, emphasized: true).toLight,
             ),
           const SizedBox(width: 6),
           ElasticPress(
