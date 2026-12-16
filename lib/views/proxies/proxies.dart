@@ -43,7 +43,6 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     required bool hasSpeedResults,
   }) {
     final appLocalizations = context.appLocalizations;
-    final speedStrings = SpeedTestStrings.of(context);
     return [
       _optionsMenuItem(
         glyph: AppGlyphs.appsList,

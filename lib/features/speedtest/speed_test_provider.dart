@@ -145,7 +145,7 @@ class SpeedTestNotifier extends Notifier<SpeedTestState> {
     };
     state = state.copyWith(
       active: nextActive,
-      testingGroups: {if (groupName != null) groupName},
+      testingGroups: {?groupName},
     );
     final run = _queue.then(
       (_) => _runSession(

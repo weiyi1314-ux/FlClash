@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fl_clash/common/constant.dart';
 import 'package:flutter/foundation.dart';
