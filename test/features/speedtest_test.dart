@@ -23,6 +23,13 @@ void main() {
         'showMbps': 'invalid',
       });
       expect(fallback, const SpeedTestConfig());
+
+      final migrated = SpeedTestConfig.fromJson(const {
+        'downloadUrl': SpeedTestConfig.legacyCloudflareDownloadUrl,
+        'uploadUrl': SpeedTestConfig.legacyCloudflareUploadUrl,
+      });
+      expect(migrated.downloadUrl, SpeedTestConfig.defaultDownloadUrl);
+      expect(migrated.uploadUrl, SpeedTestConfig.defaultUploadUrl);
     });
   });
 
@@ -98,6 +105,53 @@ void main() {
       expect(result.hasSpeed, isTrue);
       expect(result.downloadBytesPerSec, greaterThan(0));
       expect(result.uploadBytesPerSec, greaterThan(0));
+      expect(result.error, isNull);
+    });
+
+    test('falls back to secondary download endpoint on HTTP 429', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      final payload = List<int>.filled(64 * 1024, 0x42);
+      server.listen((request) async {
+        if (request.method == 'GET' && request.uri.path == '/rate-limited') {
+          request.response.statusCode = HttpStatus.tooManyRequests;
+          await request.response.close();
+          return;
+        }
+        if (request.method == 'GET') {
+          request.response.statusCode = HttpStatus.ok;
+          for (var i = 0; i < 6; i++) {
+            request.response.add(payload);
+          }
+          await request.response.close();
+          return;
+        }
+        await request.drain<void>();
+        request.response.statusCode = HttpStatus.ok;
+        await request.response.close();
+      });
+
+      final tester = ProxySpeedTester();
+      final token = SpeedTestCancelToken();
+      final result = await tester.measure(
+        proxyName: 'FallbackNode',
+        mixedPort: server.port,
+        hostCredential: '',
+        config: SpeedTestConfig(
+          downloadUrl: 'http://127.0.0.1:${server.port}/rate-limited',
+          uploadUrl: 'http://127.0.0.1:${server.port}/up',
+          durationSeconds: 2,
+          maxUploadMb: 1,
+        ),
+        checkCertificate: false,
+        cancelToken: token,
+        downloadFallbacks: ['http://127.0.0.1:${server.port}/fallback-down'],
+      );
+
+      expect(result.downloadBytesPerSec, greaterThan(0));
+      expect(result.uploadBytesPerSec, greaterThan(0));
+      expect(result.downloadError, isNull);
       expect(result.error, isNull);
     });
   });

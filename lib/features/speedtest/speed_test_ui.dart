@@ -195,10 +195,13 @@ class ProxySpeedBadge extends ConsumerWidget {
     );
     final upFull = formatSpeedValue(result.uploadBytesPerSec, showMbps: false);
     final upMbps = formatSpeedValue(result.uploadBytesPerSec, showMbps: true);
-    final tooltip =
-        '${strings.downloadLabel}: $downFull ($downMbps)\n'
-        '${strings.uploadLabel}: $upFull ($upMbps)\n'
-        '${strings.tapToRetest}';
+    final downLine = result.downloadBytesPerSec != null
+        ? '${strings.downloadLabel}: $downFull ($downMbps)'
+        : '${strings.downloadLabel}: ${result.downloadError ?? strings.speedFailed}';
+    final upLine = result.uploadBytesPerSec != null
+        ? '${strings.uploadLabel}: $upFull ($upMbps)'
+        : '${strings.uploadLabel}: ${result.uploadError ?? strings.speedFailed}';
+    final tooltip = '$downLine\n$upLine\n${strings.tapToRetest}';
     return HoverTooltip(
       message: tooltip,
       child: GestureDetector(

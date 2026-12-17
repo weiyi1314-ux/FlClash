@@ -49,6 +49,7 @@ class ProxySpeedTester {
   static const _uploadChunkSize = 64 * 1024;
   static const _probeUploadBytes = 512 * 1024;
   static const _minMainUploadBytes = 1024 * 1024;
+  static const _minPartialDownloadBytes = 32 * 1024;
 
   static final Uint8List _uploadChunk = _buildUploadChunk();
 
@@ -68,6 +69,8 @@ class ProxySpeedTester {
     required bool checkCertificate,
     required SpeedTestCancelToken cancelToken,
     SpeedProgressCallback? onProgress,
+    List<String>? downloadFallbacks,
+    List<String>? uploadFallbacks,
   }) async {
     final client = _createClient(
       mixedPort: mixedPort,
@@ -81,9 +84,17 @@ class ProxySpeedTester {
       onProgress?.call(
         const SpeedTestProgress(phase: SpeedTestPhase.downloading),
       );
-      final download = await _measureDownload(
+      final downloadCandidates = _buildCandidates(
+        primary: config.downloadUrl,
+        builtInFallbacks:
+            downloadFallbacks ?? SpeedTestConfig.fallbackDownloadUrls,
+        isBuiltInPrimary:
+            downloadFallbacks != null ||
+            _isBuiltInDownloadUrl(config.downloadUrl),
+      );
+      final download = await _measureDownloadWithFallback(
         client: client,
-        url: config.downloadUrl,
+        urls: downloadCandidates,
         duration: Duration(seconds: config.durationSeconds),
         cancelToken: cancelToken,
         onSample: (bps) => onProgress?.call(
@@ -102,9 +113,15 @@ class ProxySpeedTester {
           downloadBytesPerSec: download.bytesPerSec,
         ),
       );
-      final upload = await _measureUpload(
+      final uploadCandidates = _buildCandidates(
+        primary: config.uploadUrl,
+        builtInFallbacks: uploadFallbacks ?? SpeedTestConfig.fallbackUploadUrls,
+        isBuiltInPrimary:
+            uploadFallbacks != null || _isBuiltInUploadUrl(config.uploadUrl),
+      );
+      final upload = await _measureUploadWithFallback(
         client: client,
-        url: config.uploadUrl,
+        urls: uploadCandidates,
         duration: Duration(seconds: config.durationSeconds),
         maxBytes: config.maxUploadMb * 1024 * 1024,
         cancelToken: cancelToken,
@@ -129,6 +146,8 @@ class ProxySpeedTester {
         latencyMs: download.latencyMs,
         testedAt: DateTime.now(),
         error: error,
+        downloadError: download.bytesPerSec == null ? download.error : null,
+        uploadError: upload.bytesPerSec == null ? upload.error : null,
       );
     } on SpeedTestCancelledException {
       rethrow;
@@ -147,6 +166,29 @@ class ProxySpeedTester {
     }
   }
 
+  bool _isBuiltInDownloadUrl(String url) =>
+      url == SpeedTestConfig.legacyCloudflareDownloadUrl ||
+      SpeedTestConfig.fallbackDownloadUrls.contains(url);
+
+  bool _isBuiltInUploadUrl(String url) =>
+      SpeedTestConfig.fallbackUploadUrls.contains(url);
+
+  List<String> _buildCandidates({
+    required String primary,
+    required List<String> builtInFallbacks,
+    required bool isBuiltInPrimary,
+  }) {
+    final trimmed = primary.trim();
+    if (!isBuiltInPrimary) {
+      return [trimmed];
+    }
+    return [
+      trimmed,
+      for (final url in builtInFallbacks)
+        if (url != trimmed) url,
+    ];
+  }
+
   HttpClient _createClient({
     required int mixedPort,
     required String hostCredential,
@@ -156,14 +198,88 @@ class ProxySpeedTester {
     final userInfo = hostCredential.isNotEmpty ? '$hostCredential@' : '';
     final proxy = 'PROXY $userInfo$localhost:$mixedPort';
     final client = HttpClient()
-      ..connectionTimeout = Duration(seconds: durationSeconds.clamp(4, 12))
-      ..idleTimeout = const Duration(seconds: 2)
+      ..autoUncompress = false
+      ..connectionTimeout = Duration(seconds: (durationSeconds + 4).clamp(8, 15))
+      ..idleTimeout = const Duration(seconds: 3)
       ..userAgent = browserUa
       ..findProxy = (_) => proxy;
     if (!checkCertificate) {
       client.badCertificateCallback = (_, _, _) => true;
     }
     return client;
+  }
+
+  void _applyRequestHeaders(HttpClientRequest request, Uri uri) {
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+    if (uri.host == 'speed.cloudflare.com') {
+      request.headers.set(HttpHeaders.refererHeader, 'https://speed.cloudflare.com/');
+      request.headers.set('Origin', 'https://speed.cloudflare.com');
+    }
+  }
+
+  Future<({double? bytesPerSec, int? latencyMs, String? error})>
+  _measureDownloadWithFallback({
+    required HttpClient client,
+    required List<String> urls,
+    required Duration duration,
+    required SpeedTestCancelToken cancelToken,
+    required ValueChanged<double> onSample,
+  }) async {
+    ({double? bytesPerSec, int? latencyMs, String? error}) last = (
+      bytesPerSec: null,
+      latencyMs: null,
+      error: 'no download url',
+    );
+    for (final url in urls) {
+      if (cancelToken.isCancelled) {
+        throw const SpeedTestCancelledException();
+      }
+      final attempt = await _measureDownload(
+        client: client,
+        url: url,
+        duration: duration,
+        cancelToken: cancelToken,
+        onSample: onSample,
+      );
+      if (attempt.bytesPerSec != null && attempt.bytesPerSec! > 0) {
+        return attempt;
+      }
+      last = attempt;
+    }
+    return last;
+  }
+
+  Future<({double? bytesPerSec, String? error})> _measureUploadWithFallback({
+    required HttpClient client,
+    required List<String> urls,
+    required Duration duration,
+    required int maxBytes,
+    required SpeedTestCancelToken cancelToken,
+    required ValueChanged<double> onSample,
+  }) async {
+    ({double? bytesPerSec, String? error}) last = (
+      bytesPerSec: null,
+      error: 'no upload url',
+    );
+    for (final url in urls) {
+      if (cancelToken.isCancelled) {
+        throw const SpeedTestCancelledException();
+      }
+      final attempt = await _measureUpload(
+        client: client,
+        url: url,
+        duration: duration,
+        maxBytes: maxBytes,
+        cancelToken: cancelToken,
+        onSample: onSample,
+      );
+      if (attempt.bytesPerSec != null && attempt.bytesPerSec! > 0) {
+        return attempt;
+      }
+      last = attempt;
+    }
+    return last;
   }
 
   Future<({double? bytesPerSec, int? latencyMs, String? error})>
@@ -178,93 +294,40 @@ class ProxySpeedTester {
     if (uri == null || (!uri.isScheme('http') && !uri.isScheme('https'))) {
       return (bytesPerSec: null, latencyMs: null, error: 'invalid download url');
     }
+    final connectTimeout = Duration(
+      seconds: (duration.inSeconds + 4).clamp(8, 15),
+    );
     try {
       final connectWatch = Stopwatch()..start();
-      final request = await client.getUrl(uri).timeout(duration);
-      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-      request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-      final response = await request.close().timeout(duration);
+      final request = await client.getUrl(uri).timeout(connectTimeout);
+      _applyRequestHeaders(request, uri);
+      final response = await request.close().timeout(connectTimeout);
       final latencyMs = connectWatch.elapsedMilliseconds;
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        await response.drain<void>();
+        await response.drain<void>().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        );
         return (
           bytesPerSec: null,
           latencyMs: latencyMs,
           error: 'HTTP ${response.statusCode}',
         );
       }
-      final transferWatch = Stopwatch()..start();
-      var totalBytes = 0;
-      var warmupBytes = 0;
-      var warmupMicros = 0;
-      var warmed = false;
-      var lastEmitMs = 0;
-      final completer = Completer<void>();
-      late final StreamSubscription<List<int>> sub;
-      final timer = Timer(duration, () {
-        unawaited(sub.cancel());
-        if (!completer.isCompleted) {
-          completer.complete();
-        }
-      });
-      sub = response.listen(
-        (chunk) {
-          if (cancelToken.isCancelled) {
-            unawaited(sub.cancel());
-            if (!completer.isCompleted) {
-              completer.complete();
-            }
-            return;
-          }
-          totalBytes += chunk.length;
-          final elapsedMs = transferWatch.elapsedMilliseconds;
-          if (!warmed && elapsedMs >= _warmupMs) {
-            warmed = true;
-            warmupBytes = totalBytes;
-            warmupMicros = transferWatch.elapsedMicroseconds;
-          }
-          if (elapsedMs - lastEmitMs >= _progressIntervalMs && elapsedMs > 0) {
-            lastEmitMs = elapsedMs;
-            final currentBps = _computeSpeed(
-              totalBytes: totalBytes,
-              elapsedMicros: transferWatch.elapsedMicroseconds,
-              warmupBytes: warmupBytes,
-              warmupMicros: warmupMicros,
-              warmed: warmed,
-            );
-            if (currentBps != null) {
-              onSample(currentBps);
-            }
-          }
-        },
-        onDone: () {
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-        },
-        onError: (Object err) {
-          if (!completer.isCompleted) {
-            completer.completeError(err);
-          }
-        },
-        cancelOnError: true,
+      final stream = await _readDownloadStream(
+        response: response,
+        duration: duration,
+        cancelToken: cancelToken,
+        onSample: onSample,
       );
-      try {
-        await completer.future;
-      } finally {
-        timer.cancel();
-      }
       if (cancelToken.isCancelled) {
         throw const SpeedTestCancelledException();
       }
-      final speed = _computeSpeed(
-        totalBytes: totalBytes,
-        elapsedMicros: transferWatch.elapsedMicroseconds,
-        warmupBytes: warmupBytes,
-        warmupMicros: warmupMicros,
-        warmed: warmed,
+      return (
+        bytesPerSec: stream.bytesPerSec,
+        latencyMs: latencyMs,
+        error: stream.error,
       );
-      return (bytesPerSec: speed, latencyMs: latencyMs, error: null);
     } on SpeedTestCancelledException {
       rethrow;
     } catch (error) {
@@ -273,6 +336,94 @@ class ProxySpeedTester {
       }
       return (bytesPerSec: null, latencyMs: null, error: error.toString());
     }
+  }
+
+  Future<({double? bytesPerSec, String? error})> _readDownloadStream({
+    required HttpClientResponse response,
+    required Duration duration,
+    required SpeedTestCancelToken cancelToken,
+    required ValueChanged<double> onSample,
+  }) async {
+    final transferWatch = Stopwatch()..start();
+    var totalBytes = 0;
+    var warmupBytes = 0;
+    var warmupMicros = 0;
+    var warmed = false;
+    var lastEmitMs = 0;
+    String? streamError;
+    final completer = Completer<void>();
+    late final StreamSubscription<List<int>> sub;
+    final timer = Timer(duration, () {
+      unawaited(sub.cancel());
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    sub = response.listen(
+      (chunk) {
+        if (cancelToken.isCancelled) {
+          unawaited(sub.cancel());
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+          return;
+        }
+        totalBytes += chunk.length;
+        final elapsedMs = transferWatch.elapsedMilliseconds;
+        if (!warmed && elapsedMs >= _warmupMs) {
+          warmed = true;
+          warmupBytes = totalBytes;
+          warmupMicros = transferWatch.elapsedMicroseconds;
+        }
+        if (elapsedMs - lastEmitMs >= _progressIntervalMs && elapsedMs > 0) {
+          lastEmitMs = elapsedMs;
+          final currentBps = _computeSpeed(
+            totalBytes: totalBytes,
+            elapsedMicros: transferWatch.elapsedMicroseconds,
+            warmupBytes: warmupBytes,
+            warmupMicros: warmupMicros,
+            warmed: warmed,
+          );
+          if (currentBps != null) {
+            onSample(currentBps);
+          }
+        }
+      },
+      onDone: () {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      },
+      onError: (Object err) {
+        streamError = err.toString();
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      },
+      cancelOnError: true,
+    );
+    try {
+      await completer.future;
+    } finally {
+      timer.cancel();
+    }
+    if (cancelToken.isCancelled) {
+      throw const SpeedTestCancelledException();
+    }
+    if (streamError != null && totalBytes < _minPartialDownloadBytes) {
+      return (bytesPerSec: null, error: streamError);
+    }
+    final speed = _computeSpeed(
+      totalBytes: totalBytes,
+      elapsedMicros: transferWatch.elapsedMicroseconds,
+      warmupBytes: warmupBytes,
+      warmupMicros: warmupMicros,
+      warmed: warmed,
+    );
+    return (
+      bytesPerSec: speed,
+      error: speed == null ? (streamError ?? 'no data') : null,
+    );
   }
 
   Future<({double? bytesPerSec, String? error})> _measureUpload({
@@ -295,7 +446,7 @@ class ProxySpeedTester {
         client: client,
         uri: uri,
         totalBytes: probeSize,
-        timeout: duration + const Duration(seconds: 3),
+        timeout: Duration(seconds: (duration.inSeconds + 4).clamp(8, 15)),
         cancelToken: cancelToken,
         onSample: onSample,
       );
@@ -317,7 +468,7 @@ class ProxySpeedTester {
         client: client,
         uri: uri,
         totalBytes: planned,
-        timeout: duration + const Duration(seconds: 5),
+        timeout: duration + const Duration(seconds: 6),
         cancelToken: cancelToken,
         onSample: onSample,
       );
@@ -351,11 +502,11 @@ class ProxySpeedTester {
     final request = await client.postUrl(uri).timeout(timeout);
     request.contentLength = totalBytes;
     request.bufferOutput = false;
+    _applyRequestHeaders(request, uri);
     request.headers.set(
       HttpHeaders.contentTypeHeader,
       'application/octet-stream',
     );
-    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
     var remaining = totalBytes;
     var sent = 0;
     var lastEmitMs = 0;

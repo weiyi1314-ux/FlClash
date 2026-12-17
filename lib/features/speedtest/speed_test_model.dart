@@ -4,9 +4,22 @@ enum SpeedTestPhase { queued, downloading, uploading }
 
 @immutable
 class SpeedTestConfig {
-  static const defaultDownloadUrl =
+  static const legacyCloudflareDownloadUrl =
       'https://speed.cloudflare.com/__down?bytes=25000000';
-  static const defaultUploadUrl = 'https://speed.cloudflare.com/__up';
+  static const legacyCloudflareUploadUrl = 'https://speed.cloudflare.com/__up';
+  static const defaultDownloadUrl =
+      'https://mensura.cdn-apple.com/api/v1/gm/large';
+  static const defaultUploadUrl =
+      'https://mensura.cdn-apple.com/api/v1/gm/slurp';
+  static const fallbackDownloadUrls = <String>[
+    defaultDownloadUrl,
+    'https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe',
+    'https://speed.cloudflare.com/__down?bytes=50000000',
+  ];
+  static const fallbackUploadUrls = <String>[
+    defaultUploadUrl,
+    legacyCloudflareUploadUrl,
+  ];
   static const defaultDurationSeconds = 5;
   static const defaultMaxUploadMb = 8;
   static const durationOptions = [3, 5, 8, 10];
@@ -56,13 +69,19 @@ class SpeedTestConfig {
     final duration = json['durationSeconds'];
     final maxUpload = json['maxUploadMb'];
     final mbps = json['showMbps'];
+    final parsedDownload = download is String && download.trim().isNotEmpty
+        ? download.trim()
+        : defaultDownloadUrl;
+    final parsedUpload = upload is String && upload.trim().isNotEmpty
+        ? upload.trim()
+        : defaultUploadUrl;
     return SpeedTestConfig(
-      downloadUrl: download is String && download.trim().isNotEmpty
-          ? download.trim()
-          : defaultDownloadUrl,
-      uploadUrl: upload is String && upload.trim().isNotEmpty
-          ? upload.trim()
-          : defaultUploadUrl,
+      downloadUrl: parsedDownload == legacyCloudflareDownloadUrl
+          ? defaultDownloadUrl
+          : parsedDownload,
+      uploadUrl: parsedUpload == legacyCloudflareUploadUrl
+          ? defaultUploadUrl
+          : parsedUpload,
       durationSeconds: duration is int && duration >= 2 && duration <= 30
           ? duration
           : defaultDurationSeconds,
@@ -123,6 +142,8 @@ class ProxySpeedResult {
   final int? latencyMs;
   final DateTime testedAt;
   final String? error;
+  final String? downloadError;
+  final String? uploadError;
 
   const ProxySpeedResult({
     required this.proxyName,
@@ -131,6 +152,8 @@ class ProxySpeedResult {
     this.latencyMs,
     required this.testedAt,
     this.error,
+    this.downloadError,
+    this.uploadError,
   });
 
   bool get hasSpeed => downloadBytesPerSec != null || uploadBytesPerSec != null;
@@ -143,7 +166,9 @@ class ProxySpeedResult {
       other.uploadBytesPerSec == uploadBytesPerSec &&
       other.latencyMs == latencyMs &&
       other.testedAt == testedAt &&
-      other.error == error;
+      other.error == error &&
+      other.downloadError == downloadError &&
+      other.uploadError == uploadError;
 
   @override
   int get hashCode => Object.hash(
@@ -153,6 +178,8 @@ class ProxySpeedResult {
     latencyMs,
     testedAt,
     error,
+    downloadError,
+    uploadError,
   );
 }
 
